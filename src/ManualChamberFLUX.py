@@ -20,7 +20,7 @@ except (SyntaxError, NameError):
              " or False value are written capitalized. Closing the program.")
 
 ######################################################################################
-VERSION='v1.5.5 NOV 2026'
+VERSION='v1.6 DEC 2026'
 APPNAME='ManualChamberFlUX'
 
 #Ignore warnings. I know what I'm doing.
@@ -102,6 +102,16 @@ def check_config():
     #Check that the plot_closures parameter has either True or False value
     if config.interactive_save != True and config.interactive_save != False:
         sys.exit("Config-file: interactive_save has to be either True or False! " +
+                 "Closing the program.")
+        
+    #Check that the times_uncertainty has a numeric value
+    if not isinstance(config.times_uncertainty, (int, float)):
+        sys.exit("Config-file: times_uncertainty has to have a numeric value! " +
+                 "Closing the program.")
+    
+    #Check that the times_uncertainty has a numeric value
+    if config.times_uncertainty < 0:
+        sys.exit("Config-file: times_uncertainty cannot be smaller than zero! " +
                  "Closing the program.")
     
     #Check that the time_avg parameter is zero or larger and has a numerical value.
@@ -256,7 +266,7 @@ def load_times_file():
             print("There are rows where the end time is smaller than the start time.")
             print("Check the following rows in the times file:")
             for row in bad_rows:
-                print(row)
+                print(row+2) #0=first row in python, 1=column row, that's why +2
             sys.exit("Closing the program.")
     
     #Check that air pressure values make sense. This is mainly for checking that 
@@ -270,7 +280,7 @@ def load_times_file():
         print("There are unrealistic air pressures in the times file on the " +
               "following rows:")
         for row in bad_P:
-            print(row)
+            print(row+2)
         sys.exit("Closing the program.")
         
     #Check that headspace temperature values make sense. This is mainly for 
@@ -285,7 +295,7 @@ def load_times_file():
         print("There are unrealistic headspace temperatures in the times file on " +
               "the following rows:")
         for row in bad_T:
-            print(row)
+            print(row+2)
         sys.exit("Closing the program.")
         
     return data_times
@@ -1315,6 +1325,27 @@ def save_times_file(times_file):
     
     return times_file
 
+def times_unc_apply(times_file):
+    """
+    Take into account the uncertainty in the start and end times according to
+    the times_uncertainty parameter in the config-file
+    
+    Parameters:
+        times_file (dataframe): Dataframe containing the data of the times-file
+    
+    Returns:
+        times_file (dataframe): Dataframe containing the data of the times-file with
+                                start and end times updated with the uncertainty
+    """
+    
+    times_file['Start time'] = times_file['Start time'] - \
+        dt.timedelta(seconds=config.times_uncertainty)
+        
+    times_file['End time'] = times_file['End time'] + \
+        dt.timedelta(seconds=config.times_uncertainty)
+    
+    return times_file
+
 def interactive_times(data_file, times_file):
     """
     Select starting and ending times for the fits interactively
@@ -1348,17 +1379,17 @@ def interactive_times(data_file, times_file):
         
         #Check if the data_closure table returned empty
         if skip_flag == 1:
-			#Save the updated times_file?
+            #Save the updated times_file?
             if config.interactive_save == True:
                 times_file = save_times_file(times_file)
-				
+                
             timestr = times_file['Start time'][ind].strftime('%Y-%m-%d %H:%M:%S')
             sys.exit('No data for the measurement starting on: ' + timestr + 
                      ' was found. Check the Start and End time in the times file ' +
                      'for that measurement! If times file is ok, the data file ' +
                      'does not contain the data for that measurement! ' + 
                      'Times selected so far have been saved in a file.')
-
+        
         #Select which columns to plot
         plot_cols = cols_to_calc.columns[cols_to_calc.loc[0] == True]
         
@@ -1459,7 +1490,7 @@ def interactive_times(data_file, times_file):
                 cursor.connect('add', show_annotation)
 		
                 #Make the plot and wait for the clicks
-                new_times = plt.ginput(3, show_clicks = True)
+                new_times = plt.ginput(3, show_clicks = True, timeout = 0)
                 
                 plt.draw()
                 plt.pause(0.001)
@@ -1488,6 +1519,9 @@ def interactive_times(data_file, times_file):
                           "in the config file! Select a longer period or adjust "
                           "the fit_minimum in the config file.")
                     continue
+                
+                #Print the selected times
+                print('Selected time period: ' + str(new_start) + ' - ' + str(new_end))
                 
             except (IndexError, NameError):
                 print("No starting or ending time was selected. Try again.")
@@ -1783,6 +1817,7 @@ def main():
     
     #Select closure starting and ending points interactively
     if config.interactive_times == True:
+        times_file = times_unc_apply(times_file)
         times_file = interactive_times(data_file, times_file)
     
     #Discard seconds from the start of the closures
